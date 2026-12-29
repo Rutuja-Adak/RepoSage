@@ -1,32 +1,32 @@
 
-from pathlib import Path
 import ast
+from pathlib import PurePosixPath
 
-EXTRACTED_DIR = Path("extracted")
+from code_explorer import get_repository_id, list_storage_files
+from repository_storage import download_repository_file
 
 
 def analyze_python_modules(repository_name):
     """Analyze Python modules within the selected repository."""
 
-    repository_path = (
-        EXTRACTED_DIR / repository_name
-    ).resolve()
+    repository_id = get_repository_id(repository_name)
 
-    extracted_root = EXTRACTED_DIR.resolve()
-
-    if not repository_path.is_relative_to(extracted_root):
-        raise ValueError("Invalid repository name.")
-
-    if not repository_path.is_dir():
-        raise FileNotFoundError("Repository not found.")
+    stored_files = list_storage_files(repository_id)
 
     modules = []
 
-    for file_path in sorted(repository_path.rglob("*.py")):
+    for relative_path in sorted(stored_files):
+
+        if not relative_path.lower().endswith(".py"):
+            continue
 
         try:
-            source_code = file_path.read_text(
-                encoding="utf-8",
+            storage_path = f"{repository_id}/{relative_path}"
+
+            file_content = download_repository_file(storage_path)
+
+            source_code = file_content.decode(
+                "utf-8",
                 errors="replace"
             )
 
@@ -55,13 +55,11 @@ def analyze_python_modules(repository_name):
                 elif isinstance(node, ast.ImportFrom):
                     imports.append(node.module or "")
 
-            relative_path = (
-    file_path.relative_to(extracted_root).as_posix()
-)
+            file_name = PurePosixPath(relative_path).name
 
             modules.append({
-                "file_name": file_path.name,
-                "file_path": relative_path,
+                "file_name": file_name,
+                "file_path": f"{repository_name}/{relative_path}",
                 "total_lines": len(source_code.splitlines()),
                 "functions": functions,
                 "classes": classes,
@@ -71,7 +69,7 @@ def analyze_python_modules(repository_name):
                 "total_imports": len(imports)
             })
 
-        except (SyntaxError, OSError) as error:
-            print(f"Unable to analyze {file_path}: {error}")
+        except (SyntaxError, OSError, ValueError) as error:
+            print(f"Unable to analyze {relative_path}: {error}")
 
     return modules

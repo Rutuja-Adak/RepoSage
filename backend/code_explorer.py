@@ -1,33 +1,98 @@
 
-from pathlib import Path
 import ast
+from pathlib import PurePosixPath
 
-EXTRACTED_DIR = Path("extracted")
+from supabase_client import supabase
+from repository_storage import download_repository_file
 
 
-def get_repository_files(repository_name):
-    """Return Python files from the selected repository only."""
+BUCKET_NAME = "repositories"
 
-    repository_path = (EXTRACTED_DIR / repository_name).resolve()
-    extracted_root = EXTRACTED_DIR.resolve()
 
-    if not repository_path.is_relative_to(extracted_root):
-        raise ValueError("Invalid repository name.")
+def get_repository_id(repository_name):
+    """Find the repository ID using its name."""
 
-    if not repository_path.is_dir():
+    response = (
+        supabase
+        .table("repositories")
+        .select("id")
+        .eq("repo_name", repository_name)
+        .limit(1)
+        .execute()
+    )
+
+    if not response.data:
         raise FileNotFoundError("Repository not found.")
+
+    return response.data[0]["id"]
+
+
+def list_storage_files(repository_id, folder_path=""):
+    """Recursively list files stored for a repository."""
+
+    response = (
+        supabase.storage
+        .from_(BUCKET_NAME)
+        .list(
+            f"{repository_id}/{folder_path}".rstrip("/")
+        )
+    )
 
     files = []
 
-    for file_path in repository_path.rglob("*.py"):
-        relative_path = file_path.relative_to(extracted_root)
+    for item in response:
+
+        name = item.get("name")
+
+        if not name or name in (".", ".."):
+            continue
+
+        relative_path = (
+            f"{folder_path}/{name}".strip("/")
+        )
+
+        # Supabase Storage folders have no file metadata.
+        if item.get("id") is None and item.get("metadata") is None:
+
+            files.extend(
+                list_storage_files(
+                    repository_id,
+                    relative_path
+                )
+            )
+
+        else:
+            files.append(relative_path)
+
+    return files
+
+
+def get_repository_files(repository_name):
+    """Return Python files from the selected repository."""
+
+    repository_id = get_repository_id(repository_name)
+
+    stored_files = list_storage_files(repository_id)
+
+    files = []
+
+    for relative_path in stored_files:
+
+        if not relative_path.lower().endswith(".py"):
+            continue
+
+        file_name = PurePosixPath(relative_path).name
 
         files.append({
-            "file_path": relative_path.as_posix(),
-            "file_name": file_path.name
+            "file_path": f"{repository_name}/{relative_path}",
+            "file_name": file_name
         })
 
-    return sorted(files, key=lambda item: item["file_path"])
+    return sorted(
+        files,
+        key=lambda item: item["file_path"]
+    )
+
 
 def get_file_details(file_path):
     """Return source code and functions/classes with qualified names."""
@@ -37,23 +102,40 @@ def get_file_details(file_path):
     if file_path.startswith("extracted/"):
         file_path = file_path[len("extracted/"):]
 
-    safe_path = (EXTRACTED_DIR / file_path).resolve()
-    extracted_root = EXTRACTED_DIR.resolve()
+    path = PurePosixPath(file_path)
 
-    # Prevent access outside the extracted repository
-    if not safe_path.is_relative_to(extracted_root):
+    if (
+        path.is_absolute()
+        or ".." in path.parts
+        or len(path.parts) < 2
+    ):
         raise ValueError("Invalid file path.")
 
-    if not safe_path.is_file() or safe_path.suffix != ".py":
+    repository_name = path.parts[0]
+    relative_path = PurePosixPath(*path.parts[1:]).as_posix()
+
+    if not relative_path.lower().endswith(".py"):
         raise FileNotFoundError("Python file not found.")
 
-    source_code = safe_path.read_text(
-        encoding="utf-8",
-        errors="replace"
-    )
+    repository_id = get_repository_id(repository_name)
+
+    storage_path = f"{repository_id}/{relative_path}"
+
+    try:
+        file_content = download_repository_file(storage_path)
+
+        source_code = file_content.decode(
+            "utf-8",
+            errors="replace"
+        )
+
+    except Exception as error:
+        print("FILE DOWNLOAD ERROR:", error)
+        raise FileNotFoundError("Python file not found.")
 
     try:
         tree = ast.parse(source_code)
+
     except SyntaxError:
         tree = None
 
@@ -115,7 +197,7 @@ def get_file_details(file_path):
 
     return {
         "file_path": file_path,
-        "file_name": safe_path.name,
+        "file_name": path.name,
         "total_lines": len(source_code.splitlines()),
         "source_code": source_code,
         "functions": sorted(

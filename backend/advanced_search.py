@@ -1,14 +1,16 @@
 
-from pathlib import Path
 import ast
 import re
+from pathlib import PurePosixPath
 
-from code_explorer import get_repository_files
+from code_explorer import (
+    get_repository_files,
+    get_repository_id,
+    list_storage_files
+)
+from repository_storage import download_repository_file
 from module_analyzer import analyze_python_modules
 from retrieval import search_code
-
-
-EXTRACTED_DIR = Path("extracted")
 
 
 # ==========================================
@@ -74,21 +76,43 @@ def normalize_endpoint(query):
 
 
 # ==========================================
-# REPOSITORY PATH
+# REPOSITORY FILE RETRIEVAL
 # ==========================================
 
-def get_repository_path(repository_name):
+def get_repository_source_files(repository_name):
 
-    repository_path = (EXTRACTED_DIR / repository_name).resolve()
-    extracted_root = EXTRACTED_DIR.resolve()
+    repository_id = get_repository_id(repository_name)
 
-    if not repository_path.is_relative_to(extracted_root):
-        raise ValueError("Invalid repository name.")
+    stored_files = list_storage_files(repository_id)
 
-    if not repository_path.is_dir():
-        raise FileNotFoundError("Repository not found.")
+    source_files = {}
 
-    return repository_path
+    for relative_path in sorted(stored_files):
+
+        if not relative_path.lower().endswith(".py"):
+            continue
+
+        try:
+            storage_path = f"{repository_id}/{relative_path}"
+
+            content = download_repository_file(storage_path)
+
+            source_files[
+                f"{repository_name}/{relative_path}"
+            ] = content.decode(
+                "utf-8",
+                errors="replace"
+            )
+
+        except Exception as error:
+            print(
+                f"Unable to read {relative_path}: {error}"
+            )
+
+    if not source_files:
+        raise FileNotFoundError("Repository not found or contains no readable Python files.")
+
+    return source_files
 
 
 # ==========================================
@@ -97,22 +121,16 @@ def get_repository_path(repository_name):
 
 def discover_repository_endpoints(repository_name):
 
-    repository_path = get_repository_path(repository_name)
-    extracted_root = EXTRACTED_DIR.resolve()
+    source_files = get_repository_source_files(repository_name)
 
     endpoints = []
 
-    for file_path in sorted(repository_path.rglob("*.py")):
+    for file_path, source_code in sorted(source_files.items()):
 
         try:
-            source_code = file_path.read_text(
-                encoding="utf-8",
-                errors="replace"
-            )
-
             tree = ast.parse(source_code)
 
-        except (SyntaxError, OSError):
+        except SyntaxError:
             continue
 
         lines = source_code.splitlines()
@@ -193,9 +211,6 @@ def discover_repository_endpoints(repository_name):
 
                 endpoint_path = join_routes(prefix, route)
 
-                relative_path = file_path.relative_to(
-    extracted_root
-).as_posix()
                 start_line = node.lineno
                 end_line = node.end_lineno
 
@@ -208,7 +223,7 @@ def discover_repository_endpoints(repository_name):
                     "name": node.name,
                     "method": method.upper(),
                     "endpoint": endpoint_path,
-                    "file_path": relative_path,
+                    "file_path": file_path,
                     "start_line": start_line,
                     "end_line": end_line,
                     "code": code,
@@ -321,35 +336,23 @@ def search_repository(
     # 3. Keyword search
     if search_type in ["all", "keywords"]:
 
-        repository_path = get_repository_path(repository_name)
-        extracted_root = EXTRACTED_DIR.resolve()
+        source_files = get_repository_source_files(repository_name)
 
-        for file_path in repository_path.rglob("*.py"):
+        for file_path, source_code in source_files.items():
 
-            try:
-                lines = file_path.read_text(
-                    encoding="utf-8",
-                    errors="replace"
-                ).splitlines()
+            lines = source_code.splitlines()
 
-                relative_path = file_path.relative_to(
-                    extracted_root
-                ).as_posix()
+            for line_number, line in enumerate(lines, start=1):
 
-                for line_number, line in enumerate(lines, start=1):
+                if query_lower in line.lower():
 
-                    if query_lower in line.lower():
-
-                        results.append({
-                            "type": "keyword",
-                            "name": line.strip()[:150],
-                            "file_path": relative_path,
-                            "line": line_number,
-                            "description": "Source code match"
-                        })
-
-            except OSError:
-                continue
+                    results.append({
+                        "type": "keyword",
+                        "name": line.strip()[:150],
+                        "file_path": file_path,
+                        "line": line_number,
+                        "description": "Source code match"
+                    })
 
     # 4. Endpoint search
     if search_type in ["all", "endpoints"]:

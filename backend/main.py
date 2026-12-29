@@ -2,6 +2,7 @@ from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import zipfile
+import io
 from pathlib import PurePosixPath
 
 from supabase_client import supabase
@@ -22,7 +23,7 @@ from vector_store import (
 from module_analyzer import analyze_python_modules
 from llm import generate_answer
 from module_explainer import explain_module
-from ingestion import extract_project
+from repository_storage import upload_repository_file
 from relationship_service import (
     get_all_relationships,
     get_function_dependencies,
@@ -226,6 +227,7 @@ app.add_middleware(
         "http://localhost:5174",
         "http://127.0.0.1:5173",
         "http://127.0.0.1:5174",
+        "https://repo-sage-tau.vercel.app/",
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -278,6 +280,7 @@ def health_check():
 # PROJECT UPLOAD ENDPOINT
 # ==========================================
 
+
 @app.post("/upload")
 async def upload_project(file: UploadFile = File(...)):
 
@@ -288,18 +291,17 @@ async def upload_project(file: UploadFile = File(...)):
         )
 
     try:
-        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        # 1. Read ZIP directly into memory
+        zip_content = await file.read()
 
-        zip_path = UPLOAD_DIR / "project.zip"
+        if not zip_content:
+            raise HTTPException(
+                status_code=400,
+                detail="The uploaded ZIP is empty."
+            )
 
-        with open(zip_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-
-        # ======================================
-        # 1. IDENTIFY REPOSITORY NAME
-        # ======================================
-
-        with zipfile.ZipFile(zip_path, "r") as zip_ref:
+        # 2. Open ZIP without extracting to local disk
+        with zipfile.ZipFile(io.BytesIO(zip_content), "r") as zip_ref:
 
             zip_names = zip_ref.namelist()
 
@@ -314,24 +316,22 @@ async def upload_project(file: UploadFile = File(...)):
             for name in zip_names:
 
                 normalized_name = name.replace("\\", "/")
-                zip_member_path = PurePosixPath(normalized_name)
+                member_path = PurePosixPath(normalized_name)
 
-                # Basic protection against unsafe ZIP paths
                 if (
-                    zip_member_path.is_absolute()
-                    or ".." in zip_member_path.parts
+                    member_path.is_absolute()
+                    or ".." in member_path.parts
+                    or "\x00" in normalized_name
+                    or (member_path.parts and ":" in member_path.parts[0])
                 ):
                     raise HTTPException(
                         status_code=400,
                         detail="ZIP contains an invalid file path."
                     )
 
-                if zip_member_path.parts:
-                    top_level_names.add(
-                        zip_member_path.parts[0]
-                    )
+                if member_path.parts:
+                    top_level_names.add(member_path.parts[0])
 
-            # Require one top-level repository folder
             if len(top_level_names) != 1:
                 raise HTTPException(
                     status_code=400,
@@ -349,33 +349,67 @@ async def upload_project(file: UploadFile = File(...)):
                     detail="Invalid repository folder name."
                 )
 
+            # 3. Read repository files into memory
+            source_files = {}
+            repository_files = []
+
+            for zip_info in zip_ref.infolist():
+
+                if zip_info.is_dir():
+                    continue
+
+                normalized_name = zip_info.filename.replace("\\", "/")
+                member_path = PurePosixPath(normalized_name)
+
+                if not member_path.parts:
+                    continue
+
+                if member_path.parts[0] != repository_name:
+                    continue
+
+                relative_parts = member_path.parts[1:]
+
+                if not relative_parts:
+                    continue
+
+                relative_path = PurePosixPath(
+                    *relative_parts
+                ).as_posix()
+
+                file_content = zip_ref.read(zip_info)
+
+                # Keep every repository file for Storage
+                repository_files.append((
+                    relative_path,
+                    file_content
+                ))
+
+                # Parse Python files only
+                if relative_path.lower().endswith(".py"):
+
+                    file_path = (
+                        f"{repository_name}/{relative_path}"
+                    )
+
+                    source_files[file_path] = file_content.decode(
+                        "utf-8",
+                        errors="replace"
+                    )
+
         print("REPOSITORY NAME:", repository_name)
+        print("TOTAL FILES:", len(repository_files))
+        print("PYTHON FILES:", len(source_files))
 
-        # ======================================
-        # 2. EXTRACT PROJECT
-        # ======================================
-
-        python_files = extract_project(zip_path)
-
-        if not python_files:
+        if not source_files:
             raise HTTPException(
                 status_code=400,
                 detail="No Python files found in this ZIP."
             )
 
-        # ======================================
-        # 3. PARSE FUNCTIONS AND RELATIONSHIPS
-        # ======================================
+        # 4. Parse source code directly from memory
+        chunks, relationships = parse_project(source_files)
 
-        chunks, relationships = parse_project(python_files)
-
-        print(
-            "FUNCTION RELATIONSHIPS FOUND:",
-            len(relationships)
-        )
-
-        for relationship in relationships[:10]:
-            print(relationship)
+        print("FUNCTION RELATIONSHIPS FOUND:", len(relationships))
 
         if not chunks:
             raise HTTPException(
@@ -383,10 +417,7 @@ async def upload_project(file: UploadFile = File(...)):
                 detail="No functions or classes found."
             )
 
-        # ======================================
-        # 4. GENERATE EMBEDDINGS
-        # ======================================
-
+        # 5. Generate embeddings
         texts = [
             f"{chunk['type']} {chunk['name']}\n{chunk['code']}"
             for chunk in chunks
@@ -400,17 +431,12 @@ async def upload_project(file: UploadFile = File(...)):
                 detail="Embedding generation failed or returned incomplete results."
             )
 
-        # ======================================
-        # 5. CREATE OR FIND REPOSITORY
-        # ======================================
-
+        # 6. Create or find repository record
         repository_response = (
             supabase
             .table("repositories")
             .upsert(
-                {
-                    "repo_name": repository_name
-                },
+                {"repo_name": repository_name},
                 on_conflict="repo_name"
             )
             .execute()
@@ -428,10 +454,21 @@ async def upload_project(file: UploadFile = File(...)):
 
         print("REPOSITORY ID:", repository_id)
 
-        # ======================================
-        # 6. DELETE OLD RECORDS FOR THIS REPOSITORY
-        # ======================================
+        # 7. Upload repository files to Supabase Storage
+        for relative_path, file_content in repository_files:
 
+            storage_path = (
+                f"{repository_id}/{relative_path}"
+            )
+
+            upload_repository_file(
+                storage_path,
+                file_content
+            )
+
+        print("Repository files uploaded to Supabase Storage.")
+
+        # 8. Delete previous indexed records
         supabase.table("code_chunks").delete().eq(
             "repository_id",
             repository_id
@@ -442,39 +479,26 @@ async def upload_project(file: UploadFile = File(...)):
             repository_id
         ).execute()
 
-        print(
-            "Previous indexed records removed for:",
-            repository_name
-        )
-
-        # ======================================
-        # 7. STORE UPDATED CODE CHUNKS
-        # ======================================
-
+        # 9. Store updated code chunks
         stored_chunks = store_code_chunks(
             chunks,
             embeddings,
             repository_id
         )
 
-        # ======================================
-        # 8. STORE UPDATED RELATIONSHIPS
-        # ======================================
-
+        # 10. Store updated relationships
         stored_relationships = store_function_relationships(
             relationships,
             repository_id
         )
 
-        # ======================================
-        # 9. RETURN UPLOAD SUMMARY
-        # ======================================
-
+        # 11. Return upload summary
         return {
             "message": "Repository processed successfully!",
             "repository_name": repository_name,
             "repository_id": repository_id,
-            "total_files": len(python_files),
+            "total_files": len(repository_files),
+            "total_python_files": len(source_files),
             "total_chunks": len(chunks),
             "stored_chunks": len(stored_chunks),
             "stored_relationships": len(stored_relationships)
@@ -1257,6 +1281,7 @@ def list_repository_files(repository_name: str):
         )
 
 
+
 # ==========================================
 # READ SOURCE CODE ENDPOINT
 # ==========================================
@@ -1267,51 +1292,46 @@ def read_repository_file(
     repository_name: str
 ):
     try:
-        extracted_root = Path("extracted").resolve()
-
-        repository_root = (
-            extracted_root / repository_name
-        ).resolve()
-
-        # Validate repository directory
-        if not repository_root.is_relative_to(extracted_root):
-            raise ValueError("Invalid repository name.")
-
-        if not repository_root.is_dir():
-            raise FileNotFoundError("Repository not found.")
-
         # Normalize file path
         normalized_path = file_path.replace("\\", "/")
 
-        expected_prefix = repository_name + "/"
+        path = PurePosixPath(normalized_path)
 
-        if not normalized_path.startswith(expected_prefix):
+        # Validate file path
+        if (
+            path.is_absolute()
+            or ".." in path.parts
+            or len(path.parts) < 2
+        ):
+            raise ValueError("Invalid file path.")
+
+        # Verify repository ownership
+        if path.parts[0] != repository_name:
             raise ValueError(
                 "File does not belong to the selected repository."
             )
 
-        # Resolve the actual file location
-        safe_file = (
-            extracted_root /
-            Path(*normalized_path.split("/"))
-        ).resolve()
-
-        # Prevent access to another repository
-        if not safe_file.is_relative_to(repository_root):
-            raise ValueError(
-                "Access to files outside the selected repository is not allowed."
-            )
-
+        # Retrieve source code from Supabase Storage
         return get_file_details(normalized_path)
 
     except FileNotFoundError as error:
-        raise HTTPException(status_code=404, detail=str(error))
+        raise HTTPException(
+            status_code=404,
+            detail=str(error)
+        )
 
     except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error))
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
 
     except Exception as error:
-        raise HTTPException(status_code=500, detail=str(error))
+        raise HTTPException(
+            status_code=500,
+            detail=str(error)
+        )
+
 # ==========================================
 # REPOSITORY ARCHITECTURE ENDPOINT
 # ==========================================

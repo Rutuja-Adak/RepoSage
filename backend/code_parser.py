@@ -1,17 +1,15 @@
 
 import ast
-from pathlib import Path
 
 
 def get_qualified_name(scope_stack, name):
     return ".".join(scope_stack + [name])
 
 
-def parse_python_file(file_path):
+def parse_python_file(file_path, source_code):
     code_chunks = []
 
     try:
-        source_code = Path(file_path).read_text(encoding="utf-8")
         tree = ast.parse(source_code)
 
         class DefinitionVisitor(ast.NodeVisitor):
@@ -28,7 +26,7 @@ def parse_python_file(file_path):
                     "type": "class",
                     "name": node.name,
                     "qualified_name": qualified_name,
-                    "file": str(file_path),
+                    "file": file_path,
                     "start_line": node.lineno,
                     "end_line": node.end_lineno,
                     "code": ast.get_source_segment(source_code, node)
@@ -53,7 +51,7 @@ def parse_python_file(file_path):
                     "type": "function",
                     "name": node.name,
                     "qualified_name": qualified_name,
-                    "file": str(file_path),
+                    "file": file_path,
                     "start_line": node.lineno,
                     "end_line": node.end_lineno,
                     "code": ast.get_source_segment(source_code, node)
@@ -69,17 +67,16 @@ def parse_python_file(file_path):
         visitor = DefinitionVisitor()
         visitor.visit(tree)
 
-    except (SyntaxError, UnicodeDecodeError, OSError) as error:
+    except SyntaxError as error:
         print(f"Could not parse {file_path}: {error}")
 
     return code_chunks
 
 
-def extract_function_calls(file_path):
+def extract_function_calls(file_path, source_code):
     relationships = []
 
     try:
-        source_code = Path(file_path).read_text(encoding="utf-8")
         tree = ast.parse(source_code)
 
         class FunctionCallVisitor(ast.NodeVisitor):
@@ -128,7 +125,7 @@ def extract_function_calls(file_path):
                             "call_expression": ast.get_source_segment(
                                 source_code, node.func
                             ),
-                            "file": str(file_path),
+                            "file": file_path,
                             "line": node.lineno
                         })
 
@@ -137,22 +134,29 @@ def extract_function_calls(file_path):
         visitor = FunctionCallVisitor()
         visitor.visit(tree)
 
-    except (SyntaxError, UnicodeDecodeError, OSError) as error:
+    except SyntaxError as error:
         print(f"Could not extract calls from {file_path}: {error}")
 
     return relationships
 
 
-def parse_project(python_files):
+def parse_project(source_files):
+    """
+    source_files format:
+    {
+        "repository/file.py": "Python source code",
+        "repository/utils.py": "Python source code"
+    }
+    """
+
     all_chunks = []
     all_relationships = []
 
-    # First pass: parse all definitions
-    for file_path in python_files:
-        chunks = parse_python_file(file_path)
+    # First pass: extract definitions
+    for file_path, source_code in source_files.items():
+        chunks = parse_python_file(file_path, source_code)
         all_chunks.extend(chunks)
 
-    # Index functions by qualified name and simple name
     qualified_index = {}
     simple_name_index = {}
 
@@ -167,24 +171,26 @@ def parse_project(python_files):
                 chunk["name"], []
             ).append(chunk)
 
+    # Second pass: extract and resolve function calls
     seen_relationships = set()
 
-    # Second pass: extract and resolve calls
-    for file_path in python_files:
-        relationships = extract_function_calls(file_path)
+    for file_path, source_code in source_files.items():
+
+        relationships = extract_function_calls(
+            file_path, source_code
+        )
 
         for relationship in relationships:
 
-            caller_scope = relationship[
-                "caller_qualified_name"
-            ].split(".")[:-1]
+            caller_scope = (
+                relationship["caller_qualified_name"].split(".")[:-1]
+            )
 
             callee_name = relationship["callee"]
-
             matching_functions = []
 
-            # Try matching within the caller's scope first
             for depth in range(len(caller_scope), -1, -1):
+
                 candidate = ".".join(
                     caller_scope[:depth] + [callee_name]
                 )
@@ -193,11 +199,9 @@ def parse_project(python_files):
                     matching_functions = qualified_index[candidate]
                     break
 
-            # Use simple name only when there is exactly one definition
             if not matching_functions:
-                candidates = simple_name_index.get(
-                    callee_name, []
-                )
+
+                candidates = simple_name_index.get(callee_name, [])
 
                 if len(candidates) == 1:
                     matching_functions = candidates
