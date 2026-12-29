@@ -1,0 +1,28 @@
+
+# Secrets
+**/.env
+**/.env.*
+!**/.env.example
+
+# Python
+**/__pycache__/
+**/*.pyc
+**/venv/
+**/.venv/
+
+# Uploaded files
+backend/uploads/
+backend/extracted/
+
+# Node
+**/node_modules/
+frontend/dist/
+
+# IDE and system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log

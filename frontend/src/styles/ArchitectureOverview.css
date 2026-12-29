@@ -1,0 +1,306 @@
+
+.architecture-page {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 28px;
+  color: #e5eaf2;
+  min-height: 100%;
+  overflow-x: hidden;
+}
+
+.architecture-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
+.architecture-header > div {
+  min-width: 0;
+}
+
+.architecture-header h1 {
+  font-size: 26px;
+  margin: 0 0 8px;
+  color: #f1f5f9;
+}
+
+.architecture-header p {
+  color: #8793a5;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.architecture-refresh {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  min-height: 40px;
+  flex-shrink: 0;
+  border: 1px solid #283445;
+  border-radius: 8px;
+  background: #151c28;
+  color: #dce5ef;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+}
+
+.architecture-refresh:hover {
+  border-color: #65d6a1;
+  color: #65d6a1;
+}
+
+.architecture-refresh:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.architecture-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin-bottom: 24px;
+}
+
+.architecture-stat-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1 1 160px;
+  min-width: 160px;
+  box-sizing: border-box;
+  padding: 18px 22px;
+  border: 1px solid #263244;
+  border-radius: 10px;
+  background: #111722;
+  color: #65d6a1;
+}
+
+.architecture-stat-card svg {
+  flex-shrink: 0;
+}
+
+.architecture-stat-card h3 {
+  color: #f1f5f9;
+  font-size: 23px;
+  margin: 0 0 4px;
+}
+
+.architecture-stat-card p {
+  color: #8793a5;
+  font-size: 13px;
+  margin: 0;
+}
+
+.architecture-content {
+  width: 100%;
+  min-width: 0;
+  min-height: 400px;
+  box-sizing: border-box;
+  padding: 22px;
+  border: 1px solid #263244;
+  border-radius: 12px;
+  background: #101722;
+  overflow: auto;
+}
+
+.architecture-tree {
+  width: max-content;
+  min-width: 100%;
+  font-family: "Consolas", "Courier New", monospace;
+  font-size: 14px;
+}
+
+.architecture-tree-node {
+  margin: 3px 0;
+}
+
+.architecture-tree-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 7px 10px;
+  border-radius: 6px;
+  color: #cbd5e1;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.architecture-tree-item:hover {
+  background: #1b2937;
+  color: #65d6a1;
+}
+
+.architecture-tree-item svg {
+  flex-shrink: 0;
+  color: #65d6a1;
+}
+
+.architecture-tree-spacer {
+  width: 16px;
+  flex-shrink: 0;
+}
+
+.architecture-tree-children {
+  margin-left: 19px;
+  padding-left: 12px;
+  border-left: 1px solid #2b394b;
+}
+
+.architecture-message {
+  min-height: 300px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  color: #8793a5;
+  text-align: center;
+  padding: 20px;
+}
+
+.architecture-error {
+  color: #f87171;
+}
+
+.architecture-spinner {
+  animation: architecture-spin 1s linear infinite;
+}
+
+@keyframes architecture-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Tablet */
+@media (max-width: 900px) {
+  .architecture-page {
+    padding: 22px;
+  }
+
+  .architecture-header h1 {
+    font-size: 24px;
+  }
+
+  .architecture-stats {
+    gap: 12px;
+  }
+
+  .architecture-stat-card {
+    padding: 16px;
+  }
+
+  .architecture-content {
+    padding: 17px;
+  }
+}
+
+/* Mobile */
+@media (max-width: 700px) {
+  .architecture-page {
+    padding: 16px;
+  }
+
+  .architecture-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 14px;
+    margin-bottom: 22px;
+  }
+
+  .architecture-header h1 {
+    font-size: 22px;
+  }
+
+  .architecture-header p {
+    font-size: 12px;
+  }
+
+  .architecture-refresh {
+    width: 100%;
+    padding: 11px;
+  }
+
+  .architecture-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+
+  .architecture-stat-card {
+    min-width: 0;
+    padding: 14px 12px;
+    gap: 10px;
+  }
+
+  .architecture-stat-card h3 {
+    font-size: 20px;
+  }
+
+  .architecture-stat-card p {
+    font-size: 11px;
+  }
+
+  .architecture-content {
+    min-height: 350px;
+    padding: 12px;
+    overflow-x: auto;
+    overflow-y: auto;
+  }
+
+  .architecture-tree {
+    min-width: max-content;
+    font-size: 12px;
+  }
+
+  .architecture-tree-item {
+    padding: 7px 8px;
+    gap: 7px;
+  }
+
+  .architecture-tree-children {
+    margin-left: 14px;
+    padding-left: 9px;
+  }
+
+  .architecture-message {
+    min-height: 250px;
+    font-size: 12px;
+  }
+}
+
+/* Small phones */
+@media (max-width: 380px) {
+  .architecture-page {
+    padding: 12px;
+  }
+
+  .architecture-header h1 {
+    font-size: 20px;
+  }
+
+  .architecture-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .architecture-stat-card {
+    padding: 13px 15px;
+  }
+
+  .architecture-content {
+    padding: 9px;
+  }
+
+  .architecture-tree {
+    font-size: 11px;
+  }
+}

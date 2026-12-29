@@ -1,0 +1,449 @@
+
+.impact-page {
+  width: 100%;
+  min-width: 0;
+  color: #e8eef7;
+  padding-bottom: 30px;
+  overflow-x: hidden;
+}
+
+.impact-heading {
+  margin-bottom: 28px;
+}
+
+.impact-eyebrow {
+  color: #65d6a1;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+}
+
+.impact-heading h2 {
+  font-size: 27px;
+  margin: 9px 0;
+  overflow-wrap: anywhere;
+}
+
+.impact-heading p,
+.impact-card-title p,
+.impact-list-heading p {
+  color: #8995a8;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.impact-search-card {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  background: #101722;
+  border: 1px solid #293649;
+  border-radius: 12px;
+  padding: 24px;
+  margin-bottom: 24px;
+}
+
+.impact-card-title {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin-bottom: 22px;
+  color: #65d6a1;
+  min-width: 0;
+}
+
+.impact-card-title > div {
+  min-width: 0;
+}
+
+.impact-card-title h3 {
+  color: #e8eef7;
+  font-size: 16px;
+  margin-bottom: 5px;
+}
+
+.impact-search-card form {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.impact-input-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  background: #151d2b;
+  border: 1px solid #344156;
+  border-radius: 8px;
+  padding: 0 14px;
+  color: #8995a8;
+}
+
+.impact-input-wrapper:focus-within {
+  border-color: #65d6a1;
+}
+
+.impact-input-wrapper input {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #e8eef7;
+  padding: 13px 0;
+  font-size: 13px;
+}
+
+.impact-search-card button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: #247c5b;
+  border: none;
+  color: white;
+  padding: 0 20px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 12px;
+  white-space: nowrap;
+  min-height: 42px;
+  transition: background 0.2s ease;
+}
+
+.impact-search-card button:hover {
+  background: #31966e;
+}
+
+.impact-search-card button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.impact-error {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 15px;
+  background: #351d24;
+  color: #ff9eaa;
+  border-radius: 8px;
+  font-size: 13px;
+  margin-bottom: 20px;
+  overflow-wrap: anywhere;
+}
+
+.impact-results {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.impact-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  background: #101722;
+  border: 1px solid #293649;
+  border-radius: 12px;
+  padding: 23px;
+  min-width: 0;
+}
+
+.impact-summary > div:first-child {
+  min-width: 0;
+}
+
+.impact-summary > div:first-child span {
+  color: #8995a8;
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+
+.impact-summary h3 {
+  margin-top: 8px;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
+.impact-total {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.impact-total strong {
+  font-size: 28px;
+  color: #65d6a1;
+}
+
+.impact-total span {
+  color: #8995a8;
+  font-size: 11px;
+  text-align: center;
+}
+
+.impact-list-heading h3 {
+  font-size: 17px;
+  margin-bottom: 5px;
+}
+
+.impact-function-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.impact-function-card {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  min-width: 0;
+  background: #101722;
+  border: 1px solid #293649;
+  padding: 18px;
+  border-radius: 10px;
+  transition: border-color 0.2s ease;
+}
+
+.impact-function-card:hover {
+  border-color: #65d6a1;
+}
+
+.impact-function-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 42px;
+  height: 42px;
+  background: #203a32;
+  color: #65d6a1;
+  border-radius: 9px;
+  flex-shrink: 0;
+}
+
+.impact-function-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.impact-function-info h4 {
+  font-size: 14px;
+  margin-bottom: 5px;
+  overflow-wrap: anywhere;
+}
+
+.impact-function-info p {
+  color: #8995a8;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  margin-bottom: 7px;
+}
+
+.impact-function-info span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #65d6a1;
+  font-size: 11px;
+  flex-wrap: wrap;
+}
+
+.impact-type {
+  padding: 6px 10px;
+  border-radius: 20px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.impact-type.direct {
+  background: #203a32;
+  color: #65d6a1;
+}
+
+.impact-type.indirect {
+  background: #352d1d;
+  color: #e6bf70;
+}
+
+.impact-empty {
+  text-align: center;
+  padding: 45px 20px;
+  background: #101722;
+  border: 1px solid #293649;
+  border-radius: 10px;
+  color: #8995a8;
+}
+
+.impact-empty svg {
+  color: #65d6a1;
+  margin-bottom: 12px;
+}
+
+.impact-empty h4 {
+  color: #e8eef7;
+  margin-bottom: 7px;
+}
+
+.impact-empty p {
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.impact-spin {
+  animation: impact-rotate 1s linear infinite;
+}
+
+@keyframes impact-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Tablet */
+@media (max-width: 900px) {
+  .impact-heading h2 {
+    font-size: 24px;
+  }
+
+  .impact-search-card {
+    padding: 20px;
+  }
+
+  .impact-summary {
+    padding: 20px;
+  }
+}
+
+/* Mobile */
+@media (max-width: 600px) {
+  .impact-page {
+    padding-bottom: 20px;
+  }
+
+  .impact-heading {
+    margin-bottom: 20px;
+  }
+
+  .impact-heading h2 {
+    font-size: 22px;
+  }
+
+  .impact-heading p {
+    font-size: 12px;
+  }
+
+  .impact-search-card {
+    padding: 16px;
+    margin-bottom: 18px;
+  }
+
+  .impact-card-title {
+    gap: 10px;
+    margin-bottom: 17px;
+  }
+
+  .impact-card-title h3 {
+    font-size: 15px;
+  }
+
+  .impact-card-title p {
+    font-size: 12px;
+  }
+
+  .impact-search-card form {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .impact-input-wrapper {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .impact-input-wrapper input {
+    font-size: 12px;
+  }
+
+  .impact-search-card button {
+    width: 100%;
+    padding: 13px;
+  }
+
+  .impact-summary {
+    padding: 17px;
+    gap: 12px;
+    align-items: center;
+  }
+
+  .impact-summary h3 {
+    font-size: 15px;
+  }
+
+  .impact-total strong {
+    font-size: 25px;
+  }
+
+  .impact-function-card {
+    padding: 14px;
+    gap: 11px;
+    flex-wrap: wrap;
+  }
+
+  .impact-function-icon {
+    min-width: 36px;
+    height: 36px;
+  }
+
+  .impact-function-info h4 {
+    font-size: 13px;
+  }
+
+  .impact-type {
+    margin-left: 47px;
+  }
+
+  .impact-empty {
+    padding: 35px 15px;
+  }
+}
+
+/* Very small phones */
+@media (max-width: 380px) {
+  .impact-heading h2 {
+    font-size: 20px;
+  }
+
+  .impact-search-card {
+    padding: 13px;
+  }
+
+  .impact-summary {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .impact-total {
+    align-items: flex-start;
+  }
+
+  .impact-function-card {
+    gap: 9px;
+  }
+
+  .impact-type {
+    margin-left: 0;
+  }
+}
