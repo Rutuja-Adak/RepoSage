@@ -229,6 +229,7 @@ app.add_middleware(
         "http://127.0.0.1:5174",
         "https://repo-sage-git-main-developer-53dd.vercel.app",
         "https://repo-sage-dbbm3fm21-developer-53dd.vercel.app",
+        "https://reposage-frontend-rho.vercel.app",
     ],
     allow_credentials=True,
     allow_methods=["*"],
