@@ -1,81 +1,113 @@
 
 from supabase_client import supabase
+from embedding import generate_embeddings
+
+
+BATCH_SIZE = 10
 
 
 def store_code_chunks(chunks, embeddings, repository_id):
+    """Generate and store code embeddings in small batches."""
 
-    records = []
+    total_stored = 0
 
-    for chunk, embedding in zip(chunks, embeddings):
+    if embeddings is not None and len(chunks) != len(embeddings):
+        raise ValueError("Chunks and embeddings count do not match.")
 
-        records.append({
-            # Repository tracking
-            "repository_id": repository_id,
+    for start in range(0, len(chunks), BATCH_SIZE):
 
-            # Existing code chunk fields
-            "chunk_type": chunk["type"],
-            "name": chunk["name"],
-            "qualified_name": chunk.get("qualified_name"),
-            "file_path": chunk["file"],
-            "start_line": chunk["start_line"],
-            "end_line": chunk["end_line"],
-            "code": chunk["code"],
-            "embedding": embedding
-        })
+        batch_chunks = chunks[start:start + BATCH_SIZE]
 
-    if records:
-        response = supabase.table(
-            "code_chunks"
-        ).insert(records).execute()
+        # Generate embeddings only for the current batch
+        if embeddings is None:
+            texts = [
+                f"{chunk['type']} {chunk['name']}\n{chunk['code']}"
+                for chunk in batch_chunks
+            ]
 
-        print(
-            f"Successfully stored {len(response.data)} code chunks!"
-        )
+            batch_embeddings = generate_embeddings(texts)
+        else:
+            batch_embeddings = embeddings[start:start + BATCH_SIZE]
 
-        return response.data
+        records = []
 
-    return []
+        for chunk, embedding in zip(batch_chunks, batch_embeddings):
+
+            records.append({
+                "repository_id": repository_id,
+                "chunk_type": chunk["type"],
+                "name": chunk["name"],
+                "qualified_name": chunk.get("qualified_name"),
+                "file_path": chunk["file"],
+                "start_line": chunk["start_line"],
+                "end_line": chunk["end_line"],
+                "code": chunk["code"],
+                "embedding": embedding
+            })
+
+        if records:
+            supabase.table("code_chunks").insert(
+                records,
+                returning="minimal"
+            ).execute()
+
+            total_stored += len(records)
+
+        del records
+        del batch_chunks
+
+        if embeddings is None:
+            del texts
+            del batch_embeddings
+
+    print(f"Successfully stored {total_stored} code chunks!")
+
+    return total_stored
 
 
 def store_function_relationships(relationships, repository_id):
+    """Store function relationships in small batches."""
 
-    records = []
+    total_stored = 0
 
-    for relationship in relationships:
+    for start in range(0, len(relationships), BATCH_SIZE):
 
-        records.append({
-            # Repository tracking
-            "repository_id": repository_id,
+        batch = relationships[start:start + BATCH_SIZE]
 
-            # Existing relationship fields
-            "caller": relationship["caller"],
-            "callee": relationship["callee"],
-            "source_file": relationship["file"],
-            "target_file": relationship["target_file"],
-            "line_number": relationship["line"],
-            "target_start_line": relationship["target_start_line"],
+        records = []
 
-            # Qualified-name AST fields
-            "caller_qualified_name": relationship.get(
-                "caller_qualified_name"
-            ),
-            "call_expression": relationship.get(
-                "call_expression"
-            ),
-            "target_qualified_name": relationship.get(
-                "target_qualified_name"
-            )
-        })
+        for relationship in batch:
 
-    if records:
-        response = supabase.table(
-            "function_relationships"
-        ).insert(records).execute()
+            records.append({
+                "repository_id": repository_id,
+                "caller": relationship["caller"],
+                "callee": relationship["callee"],
+                "source_file": relationship["file"],
+                "target_file": relationship["target_file"],
+                "line_number": relationship["line"],
+                "target_start_line": relationship["target_start_line"],
+                "caller_qualified_name": relationship.get(
+                    "caller_qualified_name"
+                ),
+                "call_expression": relationship.get(
+                    "call_expression"
+                ),
+                "target_qualified_name": relationship.get(
+                    "target_qualified_name"
+                )
+            })
 
-        print(
-            f"Successfully stored {len(response.data)} function relationships!"
-        )
+        if records:
+            supabase.table("function_relationships").insert(
+                records,
+                returning="minimal"
+            ).execute()
 
-        return response.data
+            total_stored += len(records)
 
-    return []
+        del records
+        del batch
+
+    print(f"Successfully stored {total_stored} function relationships!")
+
+    return total_stored

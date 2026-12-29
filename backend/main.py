@@ -1,10 +1,13 @@
+
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import zipfile
 import io
 from pathlib import PurePosixPath
-
+import os
+import tempfile
+import gc
 from supabase_client import supabase
 from pathlib import Path
 import shutil
@@ -51,6 +54,7 @@ def get_repository_by_id(repository_id):
 
     return response.data[0]
 
+
 # ==========================================
 # RECURSIVE DEPENDENCY RETRIEVAL
 # ==========================================
@@ -90,7 +94,7 @@ def collect_dependency_results(
             dependencies = get_function_dependencies(
                 current_name,
                 repository_id
-                )
+            )
 
             unique_dependencies = {}
 
@@ -277,11 +281,9 @@ def health_check():
     }
 
 
-
 # ==========================================
 # PROJECT UPLOAD ENDPOINT
 # ==========================================
-
 
 @app.post("/upload")
 async def upload_project(file: UploadFile = File(...)):
@@ -292,22 +294,39 @@ async def upload_project(file: UploadFile = File(...)):
             detail="Only ZIP files are supported."
         )
 
-    try:
-        # 1. Read ZIP directly into memory
-        zip_content = await file.read()
+    temp_zip_path = None
 
-        if not zip_content:
+    try:
+        # 1. Save uploaded ZIP to disk in small pieces
+        with tempfile.NamedTemporaryFile(
+            delete=False,
+            suffix=".zip"
+        ) as temp_zip:
+
+            temp_zip_path = temp_zip.name
+
+            while True:
+                upload_chunk = await file.read(1024 * 1024)
+
+                if not upload_chunk:
+                    break
+
+                temp_zip.write(upload_chunk)
+
+                del upload_chunk
+
+        if os.path.getsize(temp_zip_path) == 0:
             raise HTTPException(
                 status_code=400,
                 detail="The uploaded ZIP is empty."
             )
 
-        # 2. Open ZIP without extracting to local disk
-        with zipfile.ZipFile(io.BytesIO(zip_content), "r") as zip_ref:
+        # 2. Open ZIP directly from disk
+        with zipfile.ZipFile(temp_zip_path, "r") as zip_ref:
 
-            zip_names = zip_ref.namelist()
+            zip_infos = zip_ref.infolist()
 
-            if not zip_names:
+            if not zip_infos:
                 raise HTTPException(
                     status_code=400,
                     detail="The uploaded ZIP is empty."
@@ -315,16 +334,20 @@ async def upload_project(file: UploadFile = File(...)):
 
             top_level_names = set()
 
-            for name in zip_names:
+            # Validate all ZIP paths
+            for zip_info in zip_infos:
 
-                normalized_name = name.replace("\\", "/")
+                normalized_name = zip_info.filename.replace("\\", "/")
                 member_path = PurePosixPath(normalized_name)
 
                 if (
                     member_path.is_absolute()
                     or ".." in member_path.parts
                     or "\x00" in normalized_name
-                    or (member_path.parts and ":" in member_path.parts[0])
+                    or (
+                        member_path.parts
+                        and ":" in member_path.parts[0]
+                    )
                 ):
                     raise HTTPException(
                         status_code=400,
@@ -337,10 +360,7 @@ async def upload_project(file: UploadFile = File(...)):
             if len(top_level_names) != 1:
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        "ZIP must contain one top-level "
-                        "repository folder."
-                    )
+                    detail="ZIP must contain one top-level repository folder."
                 )
 
             repository_name = next(iter(top_level_names))
@@ -351,11 +371,37 @@ async def upload_project(file: UploadFile = File(...)):
                     detail="Invalid repository folder name."
                 )
 
-            # 3. Read repository files into memory
-            source_files = {}
-            repository_files = []
+            # 3. Create or find repository record
+            repository_response = (
+                supabase
+                .table("repositories")
+                .upsert(
+                    {"repo_name": repository_name},
+                    on_conflict="repo_name"
+                )
+                .execute()
+            )
 
-            for zip_info in zip_ref.infolist():
+            repository_data = repository_response.data
+
+            if not repository_data:
+                raise HTTPException(
+                    status_code=500,
+                    detail="Could not create or find repository."
+                )
+
+            repository_id = repository_data[0]["id"]
+
+            print("REPOSITORY NAME:", repository_name)
+            print("REPOSITORY ID:", repository_id)
+
+            # 4. Keep only Python source files in memory.
+            # Upload all files individually to Supabase Storage.
+            source_files = {}
+            total_files = 0
+            python_file_count = 0
+
+            for zip_info in zip_infos:
 
                 if zip_info.is_dir():
                     continue
@@ -378,16 +424,25 @@ async def upload_project(file: UploadFile = File(...)):
                     *relative_parts
                 ).as_posix()
 
-                file_content = zip_ref.read(zip_info)
+                storage_path = (
+                    f"{repository_id}/{relative_path}"
+                )
 
-                # Keep every repository file for Storage
-                repository_files.append((
-                    relative_path,
+                # Read only the current file
+                with zip_ref.open(zip_info, "r") as member:
+                    file_content = member.read()
+
+                # Upload immediately instead of retaining all files
+                upload_repository_file(
+                    storage_path,
                     file_content
-                ))
+                )
 
-                # Parse Python files only
+                total_files += 1
+
+                # Retain Python files only for AST parsing
                 if relative_path.lower().endswith(".py"):
+                    python_file_count += 1
 
                     file_path = (
                         f"{repository_name}/{relative_path}"
@@ -398,19 +453,26 @@ async def upload_project(file: UploadFile = File(...)):
                         errors="replace"
                     )
 
-        print("REPOSITORY NAME:", repository_name)
-        print("TOTAL FILES:", len(repository_files))
-        print("PYTHON FILES:", len(source_files))
+                del file_content
 
-        if not source_files:
-            raise HTTPException(
-                status_code=400,
-                detail="No Python files found in this ZIP."
-            )
+            print("TOTAL FILES:", total_files)
+            print("PYTHON FILES:", len(source_files))
 
-        # 4. Parse source code directly from memory
+            if not source_files:
+                raise HTTPException(
+                    status_code=400,
+                    detail="No Python files found in this ZIP."
+                )
+
+            print("Repository files uploaded to Supabase Storage.")
+
+        # ZIP file is now closed
+        gc.collect()
+
+        # 5. Parse Python source code
         chunks, relationships = parse_project(source_files)
 
+        print("TOTAL CODE CHUNKS:", len(chunks))
         print("FUNCTION RELATIONSHIPS FOUND:", len(relationships))
 
         if not chunks:
@@ -419,58 +481,11 @@ async def upload_project(file: UploadFile = File(...)):
                 detail="No functions or classes found."
             )
 
-        # 5. Generate embeddings
-        texts = [
-            f"{chunk['type']} {chunk['name']}\n{chunk['code']}"
-            for chunk in chunks
-        ]
+        # 6. Release source dictionary after parsing
+        del source_files
+        gc.collect()
 
-        embeddings = generate_embeddings(texts)
-
-        if len(embeddings) != len(chunks):
-            raise HTTPException(
-                status_code=500,
-                detail="Embedding generation failed or returned incomplete results."
-            )
-
-        # 6. Create or find repository record
-        repository_response = (
-            supabase
-            .table("repositories")
-            .upsert(
-                {"repo_name": repository_name},
-                on_conflict="repo_name"
-            )
-            .execute()
-        )
-
-        repository_data = repository_response.data
-
-        if not repository_data:
-            raise HTTPException(
-                status_code=500,
-                detail="Could not create or find repository."
-            )
-
-        repository_id = repository_data[0]["id"]
-
-        print("REPOSITORY ID:", repository_id)
-
-        # 7. Upload repository files to Supabase Storage
-        for relative_path, file_content in repository_files:
-
-            storage_path = (
-                f"{repository_id}/{relative_path}"
-            )
-
-            upload_repository_file(
-                storage_path,
-                file_content
-            )
-
-        print("Repository files uploaded to Supabase Storage.")
-
-        # 8. Delete previous indexed records
+        # 7. Delete previous indexed records
         supabase.table("code_chunks").delete().eq(
             "repository_id",
             repository_id
@@ -481,30 +496,34 @@ async def upload_project(file: UploadFile = File(...)):
             repository_id
         ).execute()
 
-        # 9. Store updated code chunks
+        # 8. Generate embeddings and store in batches of 10
         stored_chunks = store_code_chunks(
             chunks,
-            embeddings,
+            None,
             repository_id
         )
 
-        # 10. Store updated relationships
+        # 9. Store function relationships
         stored_relationships = store_function_relationships(
             relationships,
             repository_id
         )
 
-        # 11. Return upload summary
-        return {
+        # 10. Prepare response
+        response_data = {
             "message": "Repository processed successfully!",
             "repository_name": repository_name,
             "repository_id": repository_id,
-            "total_files": len(repository_files),
-            "total_python_files": len(source_files),
+            "total_files": total_files,
+            "total_python_files": python_file_count,
             "total_chunks": len(chunks),
-            "stored_chunks": len(stored_chunks),
-            "stored_relationships": len(stored_relationships)
+            "stored_chunks": stored_chunks,
+            "stored_relationships": stored_relationships
         }
+
+        print("REPOSITORY PROCESSED SUCCESSFULLY!")
+
+        return response_data
 
     except HTTPException:
         raise
@@ -517,6 +536,14 @@ async def upload_project(file: UploadFile = File(...)):
             status_code=500,
             detail=str(error)
         )
+
+    finally:
+        # Always remove temporary ZIP file
+        if temp_zip_path and os.path.exists(temp_zip_path):
+            os.remove(temp_zip_path)
+
+        await file.close()
+        gc.collect()
 
 # ==========================================
 # AI CHAT ENDPOINT
@@ -533,6 +560,7 @@ def chat(request: ChatRequest):
 
     repository_id = repository["id"]
     repository_name = repository["repo_name"]
+
     # ======================================
     # 1. DETECT ENDPOINT PATH
     # ======================================
@@ -571,12 +599,12 @@ def chat(request: ChatRequest):
 
         try:
             endpoint_search = search_repository(
-    query=endpoint_path,
-    repository_name=repository_name,
-    repository_id=repository_id,
-    search_type="all",
-    limit=20
-)
+                query=endpoint_path,
+                repository_name=repository_name,
+                repository_id=repository_id,
+                search_type="all",
+                limit=20
+            )
 
             endpoint_results = [
                 item
@@ -633,12 +661,12 @@ def chat(request: ChatRequest):
 
             try:
                 function_search = search_repository(
-    query=short_function_name,
-    repository_name=repository_name,
-    repository_id=repository_id,
-    search_type="functions",
-    limit=20
-)
+                    query=short_function_name,
+                    repository_name=repository_name,
+                    repository_id=repository_id,
+                    search_type="functions",
+                    limit=20
+                )
 
                 print("FUNCTION SEARCH OUTPUT:", function_search)
 
@@ -757,9 +785,9 @@ def chat(request: ChatRequest):
             )
 
             callers = get_function_callers(
-    target_name,
-    repository_id
-)
+                target_name,
+                repository_id
+            )
 
             for caller in callers:
 
@@ -888,11 +916,11 @@ def chat(request: ChatRequest):
     # ======================================
 
     dependency_results = collect_dependency_results(
-    caller_results,
-    repository_id=repository_id,
-    exclude_guest=exclude_guest,
-    max_depth=3
-)
+        caller_results,
+        repository_id=repository_id,
+        exclude_guest=exclude_guest,
+        max_depth=3
+    )
 
     print("\n--- DEPENDENCY RESULTS ---")
 
@@ -910,10 +938,10 @@ def chat(request: ChatRequest):
     # ======================================
 
     semantic_results = search_code(
-    question,
-    repository_id=repository_id,
-    match_count=10
-)
+        question,
+        repository_id=repository_id,
+        match_count=10
+    )
 
     if exclude_guest:
 
@@ -951,12 +979,12 @@ def chat(request: ChatRequest):
     # ======================================
 
     related_results = search_related_code(
-    retrieval_seeds,
-    repository_id=repository_id,
-    max_depth=2,
-    max_related=20,
-    exclude_guest=exclude_guest
-)
+        retrieval_seeds,
+        repository_id=repository_id,
+        max_depth=2,
+        max_related=20,
+        exclude_guest=exclude_guest
+    )
 
     print("\n--- RELATED RESULTS ---")
 
@@ -1167,7 +1195,6 @@ Clearly distinguish excluded callers from included callers.
     }
 
 
-
 # ==========================================
 # RELATIONSHIPS ENDPOINT
 # ==========================================
@@ -1283,7 +1310,6 @@ def list_repository_files(repository_name: str):
         )
 
 
-
 # ==========================================
 # READ SOURCE CODE ENDPOINT
 # ==========================================
@@ -1333,6 +1359,7 @@ def read_repository_file(
             status_code=500,
             detail=str(error)
         )
+
 
 # ==========================================
 # REPOSITORY ARCHITECTURE ENDPOINT
@@ -1396,6 +1423,7 @@ def get_repository_modules(repository_name: str):
             status_code=500,
             detail=str(error)
         )
+
 
 # ==========================================
 # AI MODULE EXPLANATION ENDPOINT
@@ -1493,6 +1521,11 @@ def advanced_repository_search(
             status_code=500,
             detail=str(error)
         )
+
+
+# ==========================================
+# LIST REPOSITORIES ENDPOINT
+# ==========================================
 
 @app.get("/repositories")
 def list_repositories():
